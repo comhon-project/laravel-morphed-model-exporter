@@ -17,8 +17,14 @@ class MorphedModelExporter
 
     const MODEL_EXPORTER = 'model_exporter';
 
+    /**
+     * @var array<string, array<string, mixed>>
+     */
     private array $exporters = [];
 
+    /**
+     * @var array<string, \Closure|null>
+     */
     private array $modelExporters = [];
 
     public function __construct()
@@ -28,17 +34,20 @@ class MorphedModelExporter
         }
     }
 
-    public function registerExporters(array $exporters)
+    /**
+     * @param  array<string, array<string, mixed>>  $exporters
+     */
+    public function registerExporters(array $exporters): void
     {
         $this->exporters = $exporters;
     }
 
-    public function hasExporters()
+    public function hasExporters(): bool
     {
         return ! empty($this->exporters);
     }
 
-    public function hasModelExporter(string $modelClass)
+    public function hasModelExporter(string $modelClass): bool
     {
         return $this->getModelExporter($modelClass) !== null;
     }
@@ -96,13 +105,17 @@ class MorphedModelExporter
      * Only models for which an exporter is defined will be loaded; models with
      * a null morph type are marked as loaded (null).
      *
+     * @template T of Collection<array-key, Model|null>|Model
+     *
+     * @param  T  $models
      * @param  mixed  ...$params  additional parameters injected when calling query_builder closure
+     * @return T
      */
     public function loadMorphedModels(Collection|Model $models, string $morphToRelation, ...$params): Collection|Model
     {
-        $collection = new EloquentCollection($models instanceof Model ? [$models] : $models);
-
-        $collection = $collection->whereNotNull();
+        $collection = new EloquentCollection(
+            $models instanceof Model ? [$models] : $models->filter()->all()
+        );
         if ($collection->isEmpty() || ! $this->hasExporters()) {
             return $models;
         }
@@ -145,7 +158,7 @@ class MorphedModelExporter
         }
 
         $loadables->load([
-            $morphToRelation => fn (MorphTo $morphTo) => $morphTo->constrain($constraints),
+            $morphToRelation => fn (Relation $morphTo) => $morphTo instanceof MorphTo ? $morphTo->constrain($constraints) : $morphTo,
         ]);
 
         return $models;

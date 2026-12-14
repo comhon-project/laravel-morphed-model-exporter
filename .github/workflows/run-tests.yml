@@ -61,10 +61,24 @@ jobs:
         # so exempt laravel/framework only, and only on these matrix rows. Every other dependency
         # (and Laravel 12/13 on their own rows) still blocks the install when a known vulnerability
         # has no patched release. This only affects the CI install, never package consumers.
+        # Laravel 10 also requires nesbot/carbon ^2, and every Carbon 2 release is affected by advisories
+        # only fixed in Carbon 3 (>= 3.15.2), so exempt nesbot/carbon too, on the Laravel 10 rows only.
         if: startsWith(matrix.laravel, '10.') || startsWith(matrix.laravel, '11.')
         shell: bash
         run: |
-          composer config policy.advisories.ignore --json '{"laravel/framework": "End-of-life release line, tested on purpose"}'
+          if [[ "${{ matrix.laravel }}" == 10.* ]]; then
+            composer config policy.advisories.ignore --json '{"laravel/framework": "End-of-life release line, tested on purpose", "nesbot/carbon": "Carbon 2 is required by Laravel 10 and has no patched release"}'
+          else
+            composer config policy.advisories.ignore --json '{"laravel/framework": "End-of-life release line, tested on purpose"}'
+          fi
+
+      - name: Drop Pint on PHP 8.2
+        # Every laravel/pint release below 1.32.2 carries a security advisory (GHSA-x3fj-vxgr-g763),
+        # and the patched releases require PHP >= 8.3, so Composer cannot resolve Pint on PHP 8.2.
+        # Pint is not needed to run the tests (code style runs in its own workflow), so remove it here.
+        if: matrix.php == '8.2'
+        shell: bash
+        run: composer remove laravel/pint --dev --no-update --no-interaction
 
       - name: Install dependencies
         run: |
