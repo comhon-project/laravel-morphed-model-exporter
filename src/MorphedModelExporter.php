@@ -102,6 +102,9 @@ class MorphedModelExporter
     /**
      * Loads the given relationship for each models in the given collection.
      *
+     * The relationship may be a dot-separated path ending with a MorphTo relationship
+     * (e.g. 'todo.todoable'): intermediate relationships are loaded like Eloquent loadMissing().
+     *
      * Only models for which an exporter is defined will be loaded; models with
      * a null morph type are marked as loaded (null).
      *
@@ -116,17 +119,69 @@ class MorphedModelExporter
         $collection = new EloquentCollection(
             $models instanceof Model ? [$models] : $models->filter()->all()
         );
-        if ($collection->isEmpty() || ! $this->hasExporters()) {
+        if ($collection->isEmpty()) {
             return $models;
         }
 
+        $segments = explode('.', $morphToRelation);
+        $relationName = array_pop($segments);
+
+        foreach ($segments as $segment) {
+            $name = explode(':', $segment)[0];
+            $related = [];
+            foreach ($this->groupByClass($collection) as $group) {
+                $group->loadMissing($segment);
+                foreach ($group->pluck($name) as $value) {
+                    foreach ($value instanceof Collection ? $value->all() : [$value] as $model) {
+                        if ($model instanceof Model) {
+                            $related[spl_object_id($model)] = $model;
+                        }
+                    }
+                }
+            }
+            $collection = new EloquentCollection(array_values($related));
+        }
+
+        if (! $this->hasExporters()) {
+            return $models;
+        }
+
+        foreach ($this->groupByClass($collection) as $group) {
+            $this->loadMorphTo($group, $relationName, $morphToRelation, $params);
+        }
+
+        return $models;
+    }
+
+    /**
+     * @param  EloquentCollection<array-key, Model>  $models
+     * @return list<EloquentCollection<int, Model>>
+     */
+    private function groupByClass(EloquentCollection $models): array
+    {
+        $groups = [];
+        foreach ($models as $model) {
+            $groups[$model::class][] = $model;
+        }
+
+        return array_map(fn (array $group) => new EloquentCollection($group), array_values($groups));
+    }
+
+    /**
+     * Load the given MorphTo relationship on the given models, that must be of the same class.
+     *
+     * @param  EloquentCollection<int, Model>  $collection
+     * @param  array<mixed>  $params
+     */
+    private function loadMorphTo(EloquentCollection $collection, string $relationName, string $path, array $params): void
+    {
         try {
-            $relation = $collection->first()->$morphToRelation();
+            $relation = $collection->first()?->$relationName();
             if (! $relation instanceof MorphTo) {
                 throw new \Exception;
             }
         } catch (\Throwable $th) {
-            throw new MorphedModelExporterException("invalid relationship '$morphToRelation', it must be a MorphTo relationship");
+            throw new MorphedModelExporterException("invalid relationship '$path', it must be a MorphTo relationship");
         }
 
         $morphType = $relation->getMorphType();
@@ -137,7 +192,7 @@ class MorphedModelExporter
             return ! $type || $this->hasModelExporter(Relation::getMorphedModel($type) ?? $type);
         });
         if ($loadables->isEmpty()) {
-            return $models;
+            return;
         }
 
         $constraints = [];
@@ -158,9 +213,7 @@ class MorphedModelExporter
         }
 
         $loadables->load([
-            $morphToRelation => fn (Relation $morphTo) => $morphTo instanceof MorphTo ? $morphTo->constrain($constraints) : $morphTo,
+            $relationName => fn (Relation $morphTo) => $morphTo instanceof MorphTo ? $morphTo->constrain($constraints) : $morphTo,
         ]);
-
-        return $models;
     }
 }

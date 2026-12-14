@@ -66,6 +66,14 @@ use Comhon\MorphedModelExporter\Facades\MorphedModelExporter;
 MorphedModelExporter::loadMorphedModels($myModels, 'myMorphToRelation');
 ```
 
+The relationship may also be a dot-separated path ending with a `MorphTo` relationship. Intermediate relationships are loaded like with Eloquent `loadMissing()` :
+
+```php
+use Comhon\MorphedModelExporter\Facades\MorphedModelExporter;
+
+MorphedModelExporter::loadMorphedModels($posts, 'comments.todo.todoable');
+```
+
 You can use additional parameters to customize query according a certain context :
 
 ```php
